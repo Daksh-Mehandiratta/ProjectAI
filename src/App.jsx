@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import config from './config'
+import config, { API_BASE } from './config'
 import LoginPage  from './components/LoginPage'
 import Sidebar    from './components/Sidebar'
 import TopNavbar  from './components/TopNavbar'
@@ -9,7 +9,7 @@ import SpamDetector from './components/SpamDetector'
 import ChatArea   from './components/ChatArea'
 import SettingsPage from './components/SettingsPage'
 
-const API = 'http://localhost:5000'
+const API = API_BASE
 const CHATS_STORAGE_KEY = 'projectai_chats'
 
 function loadSavedChats() {

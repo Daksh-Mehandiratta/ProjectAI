@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ShieldCheck, ShieldAlert, Loader2, Send, RotateCcw } from 'lucide-react'
+import { API_BASE } from '../config'
 
-const API_URL = 'http://localhost:5000/predict'
+const API_URL = `${API_BASE}/predict`
 
 export default function SpamDetector() {
   const [message, setMessage]     = useState('')
@@ -25,7 +26,7 @@ export default function SpamDetector() {
       if (!res.ok) throw new Error(data.error || 'Server error')
       setResult(data)
     } catch (err) {
-      setError(err.message || 'Could not connect to API. Is api.py running?')
+      setError(err.message || 'Could not connect to the spam detection API.')
     } finally {
       setLoading(false)
     }

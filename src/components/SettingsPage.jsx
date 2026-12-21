@@ -1,4 +1,5 @@
 import { Moon, Sun, Bell, Shield, Info, ChevronRight } from 'lucide-react'
+import { API_BASE } from '../config'
 
 export default function SettingsPage({ dark, onToggleDark }) {
   return (
@@ -37,7 +38,7 @@ export default function SettingsPage({ dark, onToggleDark }) {
               <div className="settings-row-icon"><Shield size={16} /></div>
               <div>
                 <div className="settings-row-title">API Endpoint</div>
-                <div className="settings-row-desc">http://localhost:5000</div>
+                <div className="settings-row-desc">{API_BASE || window.location.origin}</div>
               </div>
             </div>
             <ChevronRight size={15} style={{ color: '#B0B7C3', flexShrink: 0 }} />

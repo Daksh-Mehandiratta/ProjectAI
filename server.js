@@ -168,17 +168,85 @@ Formatting & response style (like ChatGPT and Gemini):
   }
 });
 
-// Spam detector endpoint (local Naive Bayes model via predict_spam.py)
-app.post("/predict", (req, res) => {
+// Spam detector endpoint (local Naive Bayes model, with Groq fallback on cloud hosts)
+async function classifySpamWithGroq(message) {
+  if (!GROQ_API_KEY) {
+    throw new Error("Local spam model files are missing and GROQ_API_KEY is not configured.");
+  }
+  const groqRes = await fetch(GROQ_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${GROQ_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: "openai/gpt-oss-20b",
+      temperature: 0,
+      max_tokens: 120,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            'Classify the user message as spam or ham (legitimate). Respond strictly as JSON: {"is_spam": boolean, "confidence": number (50-99)}.',
+        },
+        { role: "user", content: message },
+      ],
+    }),
+  });
+  const data = await groqRes.json();
+  if (!groqRes.ok) {
+    throw new Error(data?.error?.message || `Groq API error (${groqRes.status})`);
+  }
+  const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
+  const isSpam = Boolean(parsed.is_spam);
+  const rawConf = Number(parsed.confidence);
+  const confidence = Number.isFinite(rawConf)
+    ? Math.max(0, Math.min(100, Math.round(rawConf * 10) / 10))
+    : 80;
+  return {
+    message,
+    label: isSpam ? "spam" : "ham",
+    is_spam: isSpam,
+    confidence,
+  };
+}
+
+app.post("/predict", async (req, res) => {
   const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
   if (!message) {
     return res.status(400).json({ error: "Message is required." });
+  }
+
+  const modelPath = path.join(__dirname, "model", "spam_model.pkl");
+  const vecPath = path.join(__dirname, "model", "vectorizer.pkl");
+  const hasLocalModel = fs.existsSync(modelPath) && fs.existsSync(vecPath);
+
+  if (!hasLocalModel) {
+    try {
+      const result = await classifySpamWithGroq(message);
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err.message || "Spam classifier failed." });
+    }
   }
 
   const scriptPath = path.join(__dirname, "predict_spam.py");
   const py = spawn("python", [scriptPath]);
   let stdout = "";
   let stderr = "";
+  let responded = false;
+
+  const fallbackOrError = async (errMsg) => {
+    if (responded) return;
+    responded = true;
+    try {
+      const result = await classifySpamWithGroq(message);
+      return res.json(result);
+    } catch {
+      return res.status(500).json({ error: errMsg });
+    }
+  };
 
   py.stdout.on("data", (chunk) => {
     stdout += chunk.toString();
@@ -188,23 +256,24 @@ app.post("/predict", (req, res) => {
   });
 
   py.on("error", (err) => {
-    return res.status(500).json({
-      error: `Failed to run spam classifier: ${err.message}`,
-    });
+    fallbackOrError(`Failed to run spam classifier: ${err.message}`);
   });
 
   py.on("close", (code) => {
+    if (responded) return;
     if (code !== 0) {
-      return res.status(500).json({
-        error: stderr.trim() || stdout.trim() || "Spam classifier failed.",
-      });
+      return fallbackOrError(stderr.trim() || stdout.trim() || "Spam classifier failed.");
     }
     try {
       const result = JSON.parse(stdout);
-      if (result.error) return res.status(400).json(result);
+      if (result.error) {
+        responded = true;
+        return res.status(400).json(result);
+      }
+      responded = true;
       return res.json(result);
     } catch {
-      return res.status(500).json({ error: "Invalid output from spam classifier." });
+      return fallbackOrError("Invalid output from spam classifier.");
     }
   });
 

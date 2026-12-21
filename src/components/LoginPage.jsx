@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
+import { API_BASE } from '../config'
 
-const API              = 'http://localhost:5000'
+const API              = API_BASE
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
 // ── Google icon SVG ────────────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ export default function LoginPage({ onAuth }) {
       localStorage.setItem('ai_token', data.token)
       localStorage.setItem('ai_user',  JSON.stringify(data.user))
       onAuth(data.user)
-    } catch { setError('Cannot reach the server. Is Flask running?') }
+    } catch { setError('Cannot reach the server. Please try again.') }
     finally  { setLoading(false) }
   }
 
@@ -75,7 +76,7 @@ export default function LoginPage({ onAuth }) {
       localStorage.setItem('ai_token', data.token)
       localStorage.setItem('ai_user',  JSON.stringify(data.user))
       onAuth(data.user)
-    } catch { setError('Cannot reach the server. Is Flask running?') }
+    } catch { setError('Cannot reach the server. Please try again.') }
     finally  { setLoading(false) }
   }
 
