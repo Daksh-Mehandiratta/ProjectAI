@@ -50,7 +50,7 @@ export default function SettingsPage({ dark, onToggleDark }) {
               <div className="settings-row-icon"><Bell size={16} /></div>
               <div>
                 <div className="settings-row-title">Model</div>
-                <div className="settings-row-desc">Spam classifier — Naïve Bayes</div>
+                <div className="settings-row-desc">Groq API — GPT OSS 120B (chat) · Naïve Bayes (spam)</div>
               </div>
             </div>
             <ChevronRight size={15} style={{ color: '#B0B7C3', flexShrink: 0 }} />

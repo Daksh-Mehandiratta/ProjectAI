@@ -1,10 +1,18 @@
 import { useState, useRef, useEffect } from 'react'
 import { Cpu, ChevronDown, ChevronUp, Check } from 'lucide-react'
 
-export default function ModelSelector({ models }) {
+export default function ModelSelector({ models, selectedModel, onSelectModel }) {
   const [open, setOpen] = useState(false)
-  const [selected, setSelected] = useState(models[0])
+  const [localSelected, setLocalSelected] = useState(models[0])
   const ref = useRef(null)
+
+  const selected = models.find(m => m.id === selectedModel) || localSelected
+
+  const handleSelect = (m) => {
+    setLocalSelected(m)
+    if (onSelectModel) onSelectModel(m.id)
+    setOpen(false)
+  }
 
   useEffect(() => {
     const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
@@ -26,7 +34,7 @@ export default function ModelSelector({ models }) {
             <div
               key={m.id}
               className={`model-option${selected.id === m.id ? ' selected' : ''}`}
-              onClick={() => { setSelected(m); setOpen(false) }}
+              onClick={() => handleSelect(m)}
             >
               <div className="model-option-icon">
                 <Cpu size={15} />

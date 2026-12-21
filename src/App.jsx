@@ -10,6 +10,23 @@ import ChatArea   from './components/ChatArea'
 import SettingsPage from './components/SettingsPage'
 
 const API = 'http://localhost:5000'
+const CHATS_STORAGE_KEY = 'projectai_chats'
+
+function loadSavedChats() {
+  try {
+    const raw = localStorage.getItem(CHATS_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function makeChatTitle(text) {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return 'New Chat'
+  return cleaned.length > 42 ? `${cleaned.slice(0, 42).trim()}…` : cleaned
+}
 
 // ── Time-based greeting ────────────────────────────────────────────────────────
 function getGreeting(name) {
@@ -62,10 +79,26 @@ export default function App() {
   const [dark, setDark]           = useState(config.theme.defaultDark)
   const [collapsed, setCollapsed] = useState(false)
   const [activeNav, setActiveNav] = useState('models')
+  const [selectedModel, setSelectedModel] = useState(config.models[0].id)
+  const [conversations, setConversations] = useState(loadSavedChats)
+  const [activeChatId, setActiveChatId] = useState(null)
   const [messages, setMessages]       = useState([])
   const [isTyping, setIsTyping]       = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const endOfChatRef                  = useRef(null)
+  const activeChatIdRef               = useRef(null)
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId
+  }, [activeChatId])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(conversations))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [conversations])
 
   useEffect(() => {
     document.body.className = dark ? 'dark' : ''
@@ -75,33 +108,90 @@ export default function App() {
     endOfChatRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isTyping])
 
+  const upsertConversation = (chatId, updatedMessages, modelId) => {
+    if (!chatId || updatedMessages.length === 0) return
+    const firstUserMsg = updatedMessages.find(m => m.role === 'user')?.content || 'New Chat'
+    const now = Date.now()
+    setConversations(prev => {
+      const existing = prev.find(c => c.id === chatId)
+      if (existing) {
+        const updated = {
+          ...existing,
+          title: existing.title || makeChatTitle(firstUserMsg),
+          messages: updatedMessages,
+          model: modelId || existing.model,
+          updatedAt: now,
+        }
+        return [updated, ...prev.filter(c => c.id !== chatId)]
+      }
+      return [
+        {
+          id: chatId,
+          title: makeChatTitle(firstUserMsg),
+          messages: updatedMessages,
+          model: modelId || selectedModel,
+          createdAt: now,
+          updatedAt: now,
+          saved: false,
+        },
+        ...prev,
+      ]
+    })
+  }
+
   const handleNewChat = () => {
+    // Current conversation is already auto-saved in conversations & localStorage
+    setActiveChatId(null)
+    activeChatIdRef.current = null
     setMessages([])
     setIsTyping(false)
     setIsSearching(false)
     setActiveNav('models')
   }
 
-  const handleLoadHistory = (item) => {
-    // Simulate loading a past chat
-    setMessages([
-      { role: 'user',      content: item.text },
-      { role: 'assistant', content: `This is a restored conversation about: **${item.text}**. Your full history would be loaded from storage here.` },
-    ])
+  const handleLoadHistory = (chat) => {
+    if (!chat) return
+    setActiveChatId(chat.id)
+    activeChatIdRef.current = chat.id
+    setMessages(Array.isArray(chat.messages) ? chat.messages : [])
+    if (chat.model && config.models.some(m => m.id === chat.model)) {
+      setSelectedModel(chat.model)
+    }
+    setIsTyping(false)
+    setIsSearching(false)
     setActiveNav('models')
   }
 
-  const handlePromptSubmit = (text, webSearch = false) => {
-    const userMsg = { role: 'user', content: text }
-    const updatedMessages = [...messages, userMsg]
-    setMessages(updatedMessages)
+  const handleDeleteChat = (chatId) => {
+    setConversations(prev => prev.filter(c => c.id !== chatId))
+    if (activeChatIdRef.current === chatId) {
+      setActiveChatId(null)
+      activeChatIdRef.current = null
+      setMessages([])
+    }
+  }
+
+  const handleToggleSaveChat = (chatId) => {
+    setConversations(prev =>
+      prev.map(c => (c.id === chatId ? { ...c, saved: !c.saved } : c))
+    )
+  }
+
+  const handleClearHistory = () => {
+    setConversations([])
+    setActiveChatId(null)
+    activeChatIdRef.current = null
+    setMessages([])
+  }
+
+  const sendChatRequest = (chatId, conversation, webSearch = false) => {
     setIsTyping(true)
     setIsSearching(webSearch)
 
-    fetch('http://localhost:5000/chat', {
+    fetch(`${API}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: updatedMessages, webSearch }),
+      body: JSON.stringify({ messages: conversation, model: selectedModel, webSearch }),
     })
       .then(async res => {
         const data = await res.json()
@@ -109,25 +199,55 @@ export default function App() {
         return data
       })
       .then(data => {
-        if (data.error) {
-          setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ ${data.error}` }])
-          return
+        const assistantMsg = data.error
+          ? { role: 'assistant', content: `⚠️ ${data.error}` }
+          : {
+              role: 'assistant',
+              content: data.webSearched
+                ? `🔍 *Web search used*\n\n${data.reply}`
+                : data.reply,
+              model: data.model || selectedModel,
+            }
+        const nextMessages = [...conversation, assistantMsg]
+        upsertConversation(chatId, nextMessages, data.model || selectedModel)
+        if (activeChatIdRef.current === chatId) {
+          setMessages(nextMessages)
         }
-        const reply = data.webSearched
-          ? `🔍 *Web search used*\n\n${data.reply}`
-          : data.reply
-        setMessages(prev => [...prev, { role: 'assistant', content: reply }])
       })
       .catch(err => {
-        setMessages(prev => [...prev, {
-          role: 'assistant',
-          content: `❌ API Error: ${err.message}`
-        }])
+        const errMsg = { role: 'assistant', content: `❌ API Error: ${err.message}` }
+        const nextMessages = [...conversation, errMsg]
+        upsertConversation(chatId, nextMessages, selectedModel)
+        if (activeChatIdRef.current === chatId) {
+          setMessages(nextMessages)
+        }
       })
       .finally(() => {
         setIsTyping(false)
         setIsSearching(false)
       })
+  }
+
+  const handlePromptSubmit = (text, webSearch = false) => {
+    const userMsg = { role: 'user', content: text }
+    const chatId = activeChatIdRef.current || `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    if (!activeChatIdRef.current) {
+      setActiveChatId(chatId)
+      activeChatIdRef.current = chatId
+    }
+    const updatedMessages = [...messages, userMsg]
+    setMessages(updatedMessages)
+    upsertConversation(chatId, updatedMessages, selectedModel)
+    sendChatRequest(chatId, updatedMessages, webSearch)
+  }
+
+  const handleRegenerate = (assistantIdx) => {
+    const chatId = activeChatIdRef.current
+    const conversation = messages.slice(0, assistantIdx)
+    if (!chatId || conversation.length === 0) return
+    setMessages(conversation)
+    upsertConversation(chatId, conversation, selectedModel)
+    sendChatRequest(chatId, conversation, false)
   }
 
   const handleCardClick = (card) => {
@@ -167,8 +287,12 @@ export default function App() {
         activeNav={activeNav}
         onNavChange={setActiveNav}
         onNewChat={handleNewChat}
-        messages={messages}
+        conversations={conversations}
+        activeChatId={activeChatId}
         onLoadHistory={handleLoadHistory}
+        onDeleteChat={handleDeleteChat}
+        onToggleSaveChat={handleToggleSaveChat}
+        onClearHistory={handleClearHistory}
       />
 
       {/* Main */}
@@ -182,6 +306,8 @@ export default function App() {
           onExpandSidebar={() => setCollapsed(false)}
           user={user}
           onLogout={handleLogout}
+          selectedModel={selectedModel}
+          onSelectModel={setSelectedModel}
         />
 
         {/* Content */}
@@ -230,6 +356,8 @@ export default function App() {
                       messages={messages}
                       isTyping={isTyping}
                       isSearching={isSearching}
+                      models={config.models}
+                      onRegenerate={handleRegenerate}
                     />
                     <div ref={endOfChatRef} />
                   </div>

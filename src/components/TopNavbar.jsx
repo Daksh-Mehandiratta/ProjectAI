@@ -1,7 +1,7 @@
 import { PanelLeft, Sun, Moon, LogOut, User } from 'lucide-react'
 import ModelSelector from './ModelSelector'
 
-export default function TopNavbar({ config, dark, onToggleDark, sidebarCollapsed, onExpandSidebar, user, onLogout }) {
+export default function TopNavbar({ config, dark, onToggleDark, sidebarCollapsed, onExpandSidebar, user, onLogout, selectedModel, onSelectModel }) {
   const { models } = config
 
   return (
@@ -12,7 +12,7 @@ export default function TopNavbar({ config, dark, onToggleDark, sidebarCollapsed
             <PanelLeft size={15} />
           </button>
         )}
-        <ModelSelector models={models} />
+        <ModelSelector models={models} selectedModel={selectedModel} onSelectModel={onSelectModel} />
       </div>
 
       <div className="topbar-right">
