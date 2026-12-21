@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    { "source": "/chat", "destination": "/api/chat" },
+    { "source": "/predict", "destination": "/api/predict" },
+    { "source": "/health", "destination": "/api/health" },
+    { "source": "/me", "destination": "/api/auth" },
+    { "source": "/login", "destination": "/api/auth" },
+    { "source": "/register", "destination": "/api/auth" },
+    { "source": "/auth/google", "destination": "/api/auth" },
+    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
+  ]
+}
